@@ -1,17 +1,12 @@
+
 # .github/workflows/release-materials.yml
 #
-# OpenCV Zoo から YuNet の学習済みモデルを取得し、授業用のサンプルと一緒に
-# GitHub の Release に添付する。学生は Release のページから、または固定URL
-#   https://github.com/<owner>/<repo>/releases/latest/download/<ファイル名>
-# で、ファイルを入手できる。
+# リポジトリ全体を配布用ディレクトリにコピーし、
+# YuNetモデルを common/ に追加してZIP化する。
 #
-# 使い方：GitHub の [Actions] タブ → "Release course materials" → [Run workflow]
-#   - tag：リリースのタグ名（例：materials-2026-12）。既に存在する場合は、ファイルを上書きする
-#   - zoo_ref：opencv_zoo の取得元。最初は main でよい。動作確認後は、コミットSHAを指定すると再現性が高まる
-#   - include_2023mar：OpenCV 4.x 向けの 2023mar モデルも含める
+# GitHub Actions の Actions タブから実行する。
 #
-# リポジトリの common/ フォルダーに置いたファイル（サンプル画像など）も、
-# Release に添付される。
+# ReleaseにはZIPファイルだけを登録する。
 
 name: Release course materials
 
@@ -19,168 +14,258 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "リリースのタグ名（例: materials-2026-12）"
+        description: "Release tag (e.g. materials-v2)"
         required: true
-        default: "materials-v1"
-      zoo_ref:
-        description: "opencv_zoo のブランチ、タグ、またはコミットSHA"
-        required: false
-        default: "main"
+        default: "materials-v2"
       include_2023mar:
-        description: "OpenCV 4.x 向けの 2023mar モデルも含める"
+        description: "Include YuNet 2023mar model for OpenCV 4.x"
         type: boolean
+        required: true
         default: true
 
 permissions:
-  contents: write   # Release の作成とファイルの添付に必要
+  contents: write
 
 env:
   ZOO_COMMIT: 47534e27c9851bb1128ccc0102f1145e27f23f98
   ZOO_RAW: https://media.githubusercontent.com/media/opencv/opencv_zoo
   YUNET_DIR: models/face_detection_yunet
+
   MODEL_2026: face_detection_yunet_2026may.onnx
   MODEL_2023: face_detection_yunet_2023mar.onnx
+
+  EXPECTED_2026_SHA256: ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0
 
 jobs:
   release:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout
+      # --------------------------------------------------
+      # 1. リポジトリを取得
+      # --------------------------------------------------
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download YuNet models from OpenCV Zoo
+      # --------------------------------------------------
+      # 2. 配布用ディレクトリを作成
+      # --------------------------------------------------
+      - name: Stage complete repository
+        run: |
+          set -euo pipefail
+
+          DIST="dist/Digital-Imaging-with-Python"
+
+          mkdir -p "$DIST"
+
+          # リポジトリ全体をコピーする。
+          # Git管理情報、Actions設定、キャッシュ、仮想環境などは除外。
+          # YuNetモデルは後で固定バージョンを取得するため除外する。
+          rsync -a \
+            --exclude='/.git/' \
+            --exclude='/.github/' \
+            --exclude='/dist/' \
+            --exclude='__pycache__/' \
+            --exclude='*.pyc' \
+            --exclude='*.pyo' \
+            --exclude='/.venv/' \
+            --exclude='/venv/' \
+            --exclude='/common/face_detection_yunet_*.onnx' \
+            ./ "$DIST/"
+
+          # 必須ディレクトリの存在確認
+          for d in common lectures \
+                   lesson_01 lesson_02 lesson_03 lesson_04 lesson_05 \
+                   lesson_06 lesson_07 lesson_08 lesson_09 lesson_10; do
+            test -d "$DIST/$d" || {
+              echo "::error::Missing directory: $d"
+              exit 1
+            }
+          done
+
+          # 必須ファイルの存在確認
+          test -f "$DIST/README.md"
+          test -f "$DIST/LICENSE"
+          test -f "$DIST/lectures/LICENSE"
+
+          echo "Staging directory:"
+          find "$DIST" -maxdepth 2 -type d | sort
+
+      # --------------------------------------------------
+      # 3. YuNetモデルを common/ に取得
+      # --------------------------------------------------
+      - name: Download YuNet models
         env:
-          ZOO_REF: ${{ inputs.zoo_ref }}
           INCLUDE_2023: ${{ inputs.include_2023mar }}
         run: |
           set -euo pipefail
-          mkdir -p dist
 
-          fetch() {
+          COMMON="dist/Digital-Imaging-with-Python/common"
+
+          fetch_model() {
             local name="$1"
-            echo "Downloading ${name} (ref: ${ZOO_COMMIT})"
-            curl --fail --location --retry 5 --retry-delay 3 \
-              --output "dist/${name}" \
-              "${ZOO_RAW}/${ZOO_COMMIT}/${YUNET_DIR}/${name}"
+            local url="${ZOO_RAW}/${ZOO_COMMIT}/${YUNET_DIR}/${name}"
+
+            echo "Downloading ${name}"
+
+            curl --fail --location \
+              --retry 5 --retry-delay 3 \
+              --output "${COMMON}/${name}" \
+              "$url"
           }
 
-          fetch "${MODEL_2026}"
-          if [ "${INCLUDE_2023}" = "true" ]; then
-            fetch "${MODEL_2023}"
+          fetch_model "$MODEL_2026"
+
+          if [ "$INCLUDE_2023" = "true" ]; then
+            fetch_model "$MODEL_2023"
           fi
 
-          # ライセンスも同梱する（取得できなくても、処理は続ける）
+          # モデルのライセンスも同じコミットから取得する
           curl --fail --location --retry 3 \
-            --output dist/LICENSE-YuNet.txt \
-            "${ZOO_RAW}/${ZOO_REF}/${YUNET_DIR}/LICENSE" \
-            || echo "::warning::LICENSE を取得できませんでした。Release に手動で追加してください"
+            --output "${COMMON}/LICENSE-YuNet.txt" \
+            "${ZOO_RAW}/${ZOO_COMMIT}/${YUNET_DIR}/LICENSE"
 
-      - name: Verify downloaded files
-        env:
-          # 任意：リポジトリの Variables に YUNET_2026MAY_SHA256 を登録すると、一致を検証する
-          EXPECTED_2026: ${{ vars.YUNET_2026MAY_SHA256 }}
+      # --------------------------------------------------
+      # 4. モデルファイルを検証
+      # --------------------------------------------------
+      - name: Verify YuNet models
         run: |
           set -euo pipefail
 
-          for f in dist/*.onnx; do
+          COMMON="dist/Digital-Imaging-with-Python/common"
+
+          for f in "$COMMON"/*.onnx; do
+            test -f "$f" || continue
+
             size=$(stat -c %s "$f")
-            # Git LFS のポインタファイル（数百バイトのテキスト）を、誤って取得していないか確認する
+
+            # Git LFS pointer や不完全なダウンロードを検出
             if [ "$size" -lt 100000 ]; then
-              echo "::error::${f} が小さすぎます（${size} バイト）。モデルの本体を取得できていません"
+              echo "::error::Model file is too small: $f"
               exit 1
             fi
+
             if head -c 64 "$f" | grep -q "git-lfs"; then
-              echo "::error::${f} は Git LFS のポインタファイルです"
+              echo "::error::Git LFS pointer detected: $f"
               exit 1
             fi
           done
 
-          sha256sum dist/*.onnx | tee dist/SHA256SUMS.txt
+          # 2026mayモデルは既知のSHA256と照合
+          echo "${EXPECTED_2026_SHA256}  ${COMMON}/${MODEL_2026}" \
+            | sha256sum -c -
 
-          if [ -n "${EXPECTED_2026:-}" ]; then
-            echo "${EXPECTED_2026}  dist/${MODEL_2026}" | sha256sum -c -
-          else
-            echo "::notice::YUNET_2026MAY_SHA256 が未設定のため、チェックサムの照合は行いません"
+          # チェックサム一覧を common/ に保存
+          (
+            cd "$COMMON"
+            sha256sum *.onnx > SHA256SUMS.txt
+          )
+
+          echo "YuNet model verification completed."
+
+      # --------------------------------------------------
+      # 5. 配布物の最終確認
+      # --------------------------------------------------
+      - name: Verify distribution tree
+        run: |
+          set -euo pipefail
+
+          DIST="dist/Digital-Imaging-with-Python"
+
+          test -f "$DIST/common/$MODEL_2026"
+          test -f "$DIST/common/face.jpg"
+          test -f "$DIST/common/color_chart.png"
+
+          # 配布対象の階層を確認
+          echo "Distribution contents:"
+          find "$DIST" -maxdepth 2 -type f | sort
+
+          # 配布不要なファイルが混入していないか確認
+          if find "$DIST" \
+            \( -name '.git' -o -name '__pycache__' \
+               -o -name '*.pyc' -o -name '.venv' \) \
+            | grep -q .; then
+            echo "::error::Unwanted files found in distribution."
+            exit 1
           fi
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Generate color_chart.png (lesson 2)
+      # --------------------------------------------------
+      # 6. ZIPアーカイブを作成
+      # --------------------------------------------------
+      - name: Create distribution ZIP
         run: |
           set -euo pipefail
-          python -m pip install --quiet numpy opencv-python-headless
-          python - <<'PY'
-          import cv2
-          import numpy as np
 
-          patches = [(0, 0, 255), (0, 255, 0), (255, 0, 0),
-                     (255, 255, 255), (0, 0, 0), (128, 128, 128)]
-          chart = np.zeros((100, 600, 3), np.uint8)
-          for i, color in enumerate(patches):
-              chart[:, i * 100:(i + 1) * 100] = color
-          assert cv2.imwrite("dist/color_chart.png", chart)
-          PY
+          cd dist
 
-      - name: Add sample files from the repository
-        run: |
-          set -euo pipefail
-          if [ -d common ]; then
-            cp -r common/*.{png,jpg} dist/
-          fi
+          zip -r -X \
+            ../Digital-Imaging-with-Python.zip \
+            Digital-Imaging-with-Python
 
-      - name: Write README for students
-        run: |
-          cat > dist/README.txt <<'EOF'
-          ディジタル画像処理 授業用ファイル
+          cd ..
 
-          - face_detection_yunet_2026may.onnx : 顔検出モデル（OpenCV 5.x 向け）
-          - face_detection_yunet_2023mar.onnx : 顔検出モデル（OpenCV 4.x 向け。）
-          - color_chart.png                   : 第2回で使うカラーチャート
-          - LICENSE-YuNet.txt                 : モデルのライセンス
-          - SHA256SUMS.txt                    : モデルファイルのチェックサム
+          echo "ZIP contents:"
+          unzip -l Digital-Imaging-with-Python.zip
 
-          モデルファイルは、Python のプログラムと同じフォルダーに置いてください。
-          OpenCV のバージョンは、次のコマンドで確認できます。
-              python -c "import cv2; print(cv2.__version__)"
-          EOF
-
-      - name: Create zip archive
-        run: |
-          set -euo pipefail
-          (cd dist && zip -r ../image-processing-materials.zip .)
-
-      - name: Create or update release
+      # --------------------------------------------------
+      # 7. GitHub Release を作成または更新
+      # --------------------------------------------------
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
 
-          files=()
-          while IFS= read -r -d '' f; do
-            files+=("$f")
-          done < <(find dist -maxdepth 1 -type f -print0)
-          files+=("image-processing-materials.zip")
+          ZIP="Digital-Imaging-with-Python.zip"
+          TITLE="ディジタル画像処理 授業用ファイル (${TAG})"
 
           cat > notes.md <<EOF
-          ディジタル画像処理の授業用ファイルです。
+          ディジタル画像処理の授業用ファイル一式です。
 
-          - 一括ダウンロード：image-processing-materials.zip
-          - 顔検出モデルだけを使う場合は、OpenCV のバージョンに合わせて選んでください（5.x：2026may、4.x：2023mar）。
+          ## ダウンロード
 
-          モデルの取得元：https://github.com/opencv/opencv_zoo/tree/main/${YUNET_DIR}
+          **${ZIP}** をダウンロードして展開してください。
+
+          展開すると Digital-Imaging-with-Python フォルダーが作成されます。
+          その中に README.md、授業ノート、各回のサンプルプログラム、
+          common フォルダーが含まれています。
+
+          ## YuNetモデル
+
+          common フォルダーに配置されています。
+
+          - ${MODEL_2026}: OpenCV 5.x 向け
+          - ${MODEL_2023}: OpenCV 4.x 向け（選択時のみ）
+
+          モデル取得元:
+          https://github.com/opencv/opencv_zoo/tree/${ZOO_COMMIT}/${YUNET_DIR}
+
           EOF
 
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            echo "Release ${TAG} already exists. Uploading files with --clobber."
-            gh release upload "${TAG}" "${files[@]}" --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Updating existing release: $TAG"
+
+            # 古いReleaseに残っている個別ファイルも削除する。
+            # ZIPだけを配布する状態に統一する。
+            gh release view "$TAG" --json assets \
+              --jq '.assets[].name' |
+            while IFS= read -r asset; do
+              [ -n "$asset" ] || continue
+              gh release delete-asset "$TAG" "$asset" --yes
+            done
+
+            gh release edit "$TAG" \
+              --title "$TITLE" \
+              --notes-file notes.md
+
+            gh release upload "$TAG" "$ZIP" --clobber
           else
-            gh release create "${TAG}" "${files[@]}" \
-              --title "授業用ファイル (${TAG})" \
+            gh release create "$TAG" "$ZIP" \
+              --title "$TITLE" \
               --notes-file notes.md
           fi
 
-          echo "Release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          echo "Release URL:"
+          echo "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+
