@@ -120,9 +120,9 @@ jobs:
           fi
 
           # モデルのライセンスも同じコミットから取得する
-	  curl --fail --location --retry 3 \
-	    --output "${COMMON}/LICENSE-YuNet.txt" \
-	    "https://raw.githubusercontent.com/opencv/opencv_zoo/${ZOO_COMMIT}/${YUNET_DIR}/LICENSE"
+          curl --fail --location --retry 3 \
+               --output "${COMMON}/LICENSE-YuNet.txt" \
+               "https://raw.githubusercontent.com/opencv/opencv_zoo/${ZOO_COMMIT}/${YUNET_DIR}/LICENSE"
 
       # --------------------------------------------------
       # 4. モデルファイルを検証
