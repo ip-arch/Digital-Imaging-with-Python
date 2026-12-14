@@ -58,10 +58,10 @@ jobs:
 
           fetch() {
             local name="$1"
-            echo "Downloading ${name} (ref: ${ZOO_REF})"
+            echo "Downloading ${name} (ref: ${ZOO_COMMIT})"
             curl --fail --location --retry 5 --retry-delay 3 \
               --output "dist/${name}" \
-              "${ZOO_RAW}/${ZOO_COMMIT}/${ZOO_REF}/${YUNET_DIR}/${name}"
+              "${ZOO_RAW}/${ZOO_COMMIT}/${YUNET_DIR}/${name}"
           }
 
           fetch "${MODEL_2026}"
