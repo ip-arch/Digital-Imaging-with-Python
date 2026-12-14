@@ -5,7 +5,12 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 import cv2
 import matplotlib.pyplot as plt
 import numpy as np
-import ../common/show
+from pathlib import Path
+import sys
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from common import show
+
 def adjust(gray, alpha=1.0, beta=0):
     out = alpha * gray.astype(np.float32) + beta
     return np.clip(out, 0, 255).astype(np.uint8)

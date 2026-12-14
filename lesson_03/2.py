@@ -4,7 +4,12 @@ import os
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 import cv2
 import matplotlib.pyplot as plt
-import ../common/show
+from pathlib import Path
+import sys
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from common import show
+
 img = cv2.imread("../common/cat.jpg")
 if img is None:
     raise FileNotFoundError("画像が読み込めません")

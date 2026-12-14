@@ -4,7 +4,7 @@ import os
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 import cv2
 import numpy as np
-img = cv2.imread("../common/search.png")
+img = cv2.imread("../common/shapes.png")
 template = cv2.imread("../common/template.png")
 result = cv2.matchTemplate(
     img,

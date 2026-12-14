@@ -35,6 +35,7 @@ for face in faces:
     x, y, fw, fh = map(int, face[:4])
     score = face[14]
     cv2.rectangle(result, (x, y), (x + fw, y + fh), (0, 255, 0), 2)
+    cv2.putText(result, f"{score:.2f}", (x, max(y - 5, 15)),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
     for px, py in face[4:14].reshape(5, 2):
         cv2.circle(result, (int(px), int(py)), 3, (0, 0, 255), -1)
