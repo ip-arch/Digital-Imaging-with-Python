@@ -35,7 +35,8 @@ permissions:
   contents: write   # Release の作成とファイルの添付に必要
 
 env:
-  ZOO_RAW: https://raw.githubusercontent.com/opencv/opencv_zoo
+  ZOO_COMMIT: ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0
+  ZOO_RAW: https://media.githubusercontent.com/media/opencv/opencv_zoo/
   YUNET_DIR: models/face_detection_yunet
   MODEL_2026: face_detection_yunet_2026may.onnx
   MODEL_2023: face_detection_yunet_2023mar.onnx
@@ -60,7 +61,7 @@ jobs:
             echo "Downloading ${name} (ref: ${ZOO_REF})"
             curl --fail --location --retry 5 --retry-delay 3 \
               --output "dist/${name}" \
-              "${ZOO_RAW}/${ZOO_REF}/${YUNET_DIR}/${name}"
+              "${ZOO_RAW}/${ZOO_COMMIT}/${ZOO_REF}/${YUNET_DIR}/${name}"
           }
 
           fetch "${MODEL_2026}"
